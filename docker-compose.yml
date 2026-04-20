@@ -1,0 +1,96 @@
+services:
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_PASSWORD: brain
+      POSTGRES_DB: brain
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brain"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  whisper:
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    ports:
+      - "9000:9000"
+    environment:
+      ASR_MODEL: base
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  db-init:
+    build: ./server
+    command: node init-db.js
+    environment:
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    build: ./server
+    command: node index.js
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      WHISPER_URL: http://whisper:9000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      PORT: 3000
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  bot:
+    build: ./server
+    command: node bot.js
+    environment:
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      WHISPER_URL: http://whisper:9000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  agent:
+    build: ./server
+    command: node agent.js
+    environment:
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      AGENT_KEY: ${AGENT_KEY}
+      AGENT_API_URL: ${AGENT_API_URL}
+      AGENT_ROOM_ID: ${AGENT_ROOM_ID}
+      AGENT_USERNAME: ${AGENT_USERNAME:-Second Brain}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  postgres_data:
