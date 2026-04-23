@@ -19,8 +19,7 @@ await db.query(`
 
 await db.query(`
   CREATE INDEX IF NOT EXISTS thoughts_embedding_idx
-  ON thoughts USING ivfflat (embedding vector_cosine_ops)
-  WITH (lists = 100)
+  ON thoughts USING hnsw (embedding vector_cosine_ops)
 `)
 
 await db.query(`

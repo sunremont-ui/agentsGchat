@@ -1,12 +1,15 @@
-import { config } from 'dotenv'
+﻿import { config } from 'dotenv'
 config()
 import Anthropic from '@anthropic-ai/sdk'
 import { getEmbedding, findSimilar } from '../services/embeddings.js'
-import { db } from '../index.js'
+import { db } from '../db.js'
+import { authMiddleware } from '../middleware/auth.js'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 export default async function chatRoutes(app) {
+
+  app.addHook('preHandler', authMiddleware)
 
   app.post('/conversation', async (req, reply) => {
     const result = await db.query(
@@ -25,6 +28,15 @@ export default async function chatRoutes(app) {
 
   app.post('/chat', async (req, reply) => {
     const { message, conversation_id } = req.body
+    const messageText = typeof message === 'string' ? message.trim() : ''
+
+    if (!messageText) {
+      return reply.code(400).send({
+        error: 'request_error',
+        message: 'message is required',
+        statusCode: 400,
+      })
+    }
 
     let convId = conversation_id
     if (!convId) {
@@ -36,7 +48,7 @@ export default async function chatRoutes(app) {
 
     await db.query(
       'INSERT INTO messages (conversation_id, role, text) VALUES ($1, $2, $3)',
-      [convId, 'user', message]
+      [convId, 'user', messageText]
     )
 
     const historyResult = await db.query(
@@ -45,12 +57,12 @@ export default async function chatRoutes(app) {
     )
     const history = historyResult.rows
 
-    const embedding = await getEmbedding(message)
+    const embedding = await getEmbedding(messageText)
     const similar = await findSimilar(db, embedding, 10)
 
     let context = ''
     if (similar.length > 0) {
-      context = `Вот записанные мысли пользователя связанные с темой:\n\n`
+      context = `Р’РѕС‚ Р·Р°РїРёСЃР°РЅРЅС‹Рµ РјС‹СЃР»Рё РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ СЃРІСЏР·Р°РЅРЅС‹Рµ СЃ С‚РµРјРѕР№:\n\n`
       similar.forEach((t, i) => {
         context += `${i + 1}. "${t.text.trim()}" (${new Date(t.created_at).toLocaleDateString('ru')})\n`
       })
@@ -64,21 +76,21 @@ export default async function chatRoutes(app) {
       })),
       {
         role: 'user',
-        content: `${context}Сообщение: ${message}`,
+        content: `${context}РЎРѕРѕР±С‰РµРЅРёРµ: ${messageText}`,
       },
     ]
 
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-4-6',
       max_tokens: 1000,
-      system: `Ты второй мозг пользователя. У тебя есть доступ к его мыслям и записям.
-Анализируй связи между мыслями, замечай паттерны и противоречия.
-Помни историю текущего разговора.
-Отвечай на русском языке.`,
+      system: `РўС‹ РІС‚РѕСЂРѕР№ РјРѕР·Рі РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ. РЈ С‚РµР±СЏ РµСЃС‚СЊ РґРѕСЃС‚СѓРї Рє РµРіРѕ РјС‹СЃР»СЏРј Рё Р·Р°РїРёСЃСЏРј.
+РђРЅР°Р»РёР·РёСЂСѓР№ СЃРІСЏР·Рё РјРµР¶РґСѓ РјС‹СЃР»СЏРјРё, Р·Р°РјРµС‡Р°Р№ РїР°С‚С‚РµСЂРЅС‹ Рё РїСЂРѕС‚РёРІРѕСЂРµС‡РёСЏ.
+РџРѕРјРЅРё РёСЃС‚РѕСЂРёСЋ С‚РµРєСѓС‰РµРіРѕ СЂР°Р·РіРѕРІРѕСЂР°.
+РћС‚РІРµС‡Р°Р№ РЅР° СЂСѓСЃСЃРєРѕРј СЏР·С‹РєРµ.`,
       messages,
     })
 
-    const replyText = response.content[0].text
+    const replyText = response.content?.[0]?.text ?? ''
 
     await db.query(
       'INSERT INTO messages (conversation_id, role, text) VALUES ($1, $2, $3)',
@@ -92,3 +104,4 @@ export default async function chatRoutes(app) {
     }
   })
 }
+

@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Second Brain — Dashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --surface2:  #1c2128;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --green:     #3fb950;
+    --yellow:    #d29922;
+    --red:       #f85149;
+    --purple:    #bc8cff;
+    --orange:    #ffa657;
+    --radius:    6px;
+  }
+
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; background: var(--bg); color: var(--text); }
+
+  /* ── Layout ── */
+  #app { display: grid; grid-template-rows: 52px 1fr; height: 100vh; overflow: hidden; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+    position: relative; z-index: 10;
+  }
+  header h1 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  header h1 span { opacity: .6; font-weight: 400; }
+
+  #conn-badge {
+    display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+  }
+  #conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); transition: background .3s; }
+  #conn-dot.ok { background: var(--green); }
+
+  main {
+    display: grid;
+    grid-template-columns: 260px 1fr 360px;
+    overflow: hidden;
+  }
+
+  /* ── Shared panel ── */
+  .panel { display: flex; flex-direction: column; border-right: 1px solid var(--border); overflow: hidden; }
+  .panel:last-child { border-right: none; }
+  .panel-head {
+    padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+  }
+  .panel-body { flex: 1; overflow-y: auto; padding: 8px; }
+
+  /* ── Agents sidebar ── */
+  .agent-item {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius);
+    cursor: pointer; transition: background .15s; margin-bottom: 2px;
+  }
+  .agent-item:hover { background: var(--surface2); }
+  .agent-item.active { background: rgba(88,166,255,.12); outline: 1px solid rgba(88,166,255,.3); }
+
+  .agent-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--border); }
+  .agent-dot.connected { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .agent-dot.active-task { background: var(--yellow); box-shadow: 0 0 6px var(--yellow); animation: pulse 1s infinite; }
+
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.4 } }
+
+  .agent-info { flex: 1; min-width: 0; }
+  .agent-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agent-role { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .agent-badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 20px; font-weight: 600;
+    background: var(--surface2); color: var(--muted);
+  }
+  .agent-badge.off { opacity: .4; }
+
+  #add-agent-btn {
+    margin: 8px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px; border-radius: var(--radius); border: 1px dashed var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 12px;
+    transition: all .15s;
+  }
+  #add-agent-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(88,166,255,.06); }
+
+  /* ── Empty state ── */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; padding: 32px 16px; color: var(--muted); text-align: center;
+  }
+  .empty-state-icon { font-size: 32px; opacity: .4; }
+  .empty-state-text { font-size: 12px; line-height: 1.5; }
+
+  /* ── Activity log ── */
+  #log-filter { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: 3px 8px; font-size: 11px; }
+
+  #log-list { display: flex; flex-direction: column; gap: 2px; }
+
+  .log-item {
+    display: grid;
+    grid-template-columns: 64px 90px 90px 1fr 80px;
+    align-items: center; gap: 6px;
+    padding: 5px 8px; border-radius: var(--radius);
+    border-left: 2px solid transparent;
+    transition: background .1s;
+    font-size: 12px;
+  }
+  .log-item:hover { background: var(--surface2); }
+
+  .log-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .log-event { font-weight: 500; }
+  .log-detail { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+  .log-outcome { font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; }
+
+  .ev-connect    { border-color: var(--green);  } .ev-connect    .log-event { color: var(--green); }
+  .ev-disconnect { border-color: var(--red);    } .ev-disconnect .log-event { color: var(--red); }
+  .ev-task_start { border-color: var(--accent); } .ev-task_start .log-event { color: var(--accent); }
+  .ev-task_route { border-color: var(--yellow); } .ev-task_route .log-event { color: var(--yellow); }
+  .ev-task_done  { border-color: var(--green);  } .ev-task_done  .log-event { color: var(--green); }
+  .ev-task_error { border-color: var(--red);    } .ev-task_error .log-event { color: var(--red); }
+  .ev-reply      { border-color: var(--purple); } .ev-reply      .log-event { color: var(--purple); }
+
+  .role-pill {
+    display: inline-flex; align-items: center; padding: 1px 7px;
+    border-radius: 20px; font-size: 11px; font-weight: 600;
+  }
+  .rp-orchestrator { background: rgba(88,166,255,.15);  color: var(--accent); }
+  .rp-asr          { background: rgba(255,166,87,.15);  color: var(--orange); }
+  .rp-ocr          { background: rgba(255,166,87,.15);  color: var(--orange); }
+  .rp-llm          { background: rgba(188,140,255,.15); color: var(--purple); }
+  .rp-plan         { background: rgba(210,153,34,.15);  color: var(--yellow); }
+  .rp-unknown      { background: var(--surface2);       color: var(--muted); }
+
+  #autoscroll-btn {
+    font-size: 11px; padding: 2px 8px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    cursor: pointer; transition: all .15s;
+  }
+  #autoscroll-btn.on { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Editor panel ── */
+  #editor-panel form { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+  label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  input, select, textarea {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); padding: 7px 10px; font-size: 13px; font-family: inherit;
+    transition: border-color .15s;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  input:disabled, select:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
+  select option { background: var(--surface2); }
+  textarea { resize: vertical; min-height: 100px; font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 12px; }
+
+  .key-wrap { position: relative; display: flex; }
+  .key-wrap input { flex: 1; padding-right: 36px; }
+  .key-eye {
+    position: absolute; right: 0; top: 0; bottom: 0; width: 34px;
+    background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+    transition: color .15s;
+  }
+  .key-eye:hover { color: var(--text); }
+
+  .editor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.btn {
+    padding: 7px 14px; border-radius: var(--radius); font-size: 13px; font-weight: 500;
+    cursor: pointer; border: 1px solid transparent; transition: all .15s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  button.btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #0d1117; border-color: var(--accent); }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.15); }
+  .btn-danger { background: transparent; color: var(--red); border-color: var(--red); }
+  .btn-danger:hover:not(:disabled) { background: rgba(248,81,73,.1); }
+  .btn-danger-solid { background: var(--red); color: white; border-color: var(--red); }
+  .btn-danger-solid:hover:not(:disabled) { filter: brightness(1.1); }
+  .btn-ghost { background: transparent; color: var(--muted); border-color: var(--border); }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
+
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+  .toggle { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0; background: var(--border); border-radius: 20px; cursor: pointer; transition: .2s;
+  }
+  .toggle-slider::before {
+    content: ''; position: absolute; left: 2px; top: 2px;
+    width: 16px; height: 16px; background: white; border-radius: 50%; transition: .2s;
+  }
+  .toggle input:checked + .toggle-slider { background: var(--green); }
+  .toggle input:checked + .toggle-slider::before { transform: translateX(16px); }
+
+  /* ── Delete confirmation ── */
+  #delete-confirm {
+    display: none;
+    padding: 12px 14px;
+    background: rgba(248,81,73,.08);
+    border: 1px solid rgba(248,81,73,.3);
+    border-radius: var(--radius);
+    gap: 10px;
+    flex-direction: column;
+  }
+  #delete-confirm.visible { display: flex; }
+  .delete-confirm-text { font-size: 12px; color: var(--text); line-height: 1.4; }
+  .delete-confirm-text strong { color: var(--red); }
+  .delete-confirm-actions { display: flex; gap: 8px; }
+
+  /* ── Toast notifications ── */
+  #toast-container {
+    position: fixed; bottom: 20px; right: 20px; z-index: 1000;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .toast {
+    padding: 10px 16px; border-radius: var(--radius); font-size: 13px; font-weight: 500;
+    pointer-events: auto; animation: toastIn .2s ease;
+    max-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  }
+  .toast-ok  { background: rgba(63,185,80,.15); border: 1px solid rgba(63,185,80,.4); color: var(--green); }
+  .toast-err { background: rgba(248,81,73,.15); border: 1px solid rgba(248,81,73,.4); color: var(--red); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* ── Stats section ── */
+  #agent-stats { padding: 14px; border-top: 1px solid var(--border); display: none; }
+  .stats-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-card { background: var(--surface2); border-radius: var(--radius); padding: 8px; }
+  .stat-card-label { font-size: 10px; color: var(--muted); margin-bottom: 2px; }
+  .stat-card-value { font-weight: 500; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    main { grid-template-columns: 220px 1fr; }
+    #editor-panel { display: none; }
+    #editor-panel.visible { display: flex; position: fixed; inset: 52px 0 0 0; z-index: 100; background: var(--bg); width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>&#x1F9E0; Second Brain <span>/ Dashboard</span></h1>
+    <div id="conn-badge">
+      <div id="conn-dot"></div>
+      <span id="conn-text">Подключение…</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Agents sidebar -->
+    <div class="panel" id="agents-panel">
+      <div class="panel-head">
+        <span>Агенты</span>
+        <span id="agent-count" style="color:var(--text);font-weight:600">0</span>
+      </div>
+      <div class="panel-body" id="agent-list"></div>
+      <button id="add-agent-btn" onclick="App.newAgent()">&#xFF0B; Добавить агента</button>
+    </div>
+
+    <!-- Activity log -->
+    <div class="panel" id="log-panel">
+      <div class="panel-head">
+        <span>Активность</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="log-filter" onchange="App.filterLogs(this.value)">
+            <option value="">Все роли</option>
+            <option value="orchestrator">orchestrator</option>
+            <option value="asr">asr</option>
+            <option value="ocr">ocr</option>
+            <option value="llm">llm</option>
+            <option value="plan">plan</option>
+          </select>
+          <button id="autoscroll-btn" class="on" onclick="App.toggleAutoscroll()">&#x2193; Авто</button>
+        </div>
+      </div>
+      <div class="panel-body" id="log-body">
+        <div id="log-list"></div>
+      </div>
+    </div>
+
+    <!-- Editor -->
+    <div class="panel" id="editor-panel">
+      <div class="panel-head">
+        <span id="editor-title">Конфигурация</span>
+        <button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="App.clearEditor()">&#x2715;</button>
+      </div>
+      <div class="panel-body" style="padding:0;overflow-y:auto">
+        <form id="agent-form" onsubmit="App.saveAgent(event)">
+          <label>Имя агента
+            <input id="f-name" type="text" placeholder="ASR Worker 1" required>
+          </label>
+          <label>Роль
+            <select id="f-role">
+              <option value="orchestrator">orchestrator — оркестратор</option>
+              <option value="asr">asr — голос → текст</option>
+              <option value="ocr">ocr — картинка → текст</option>
+              <option value="llm">llm — диалог (Ollama)</option>
+              <option value="plan">plan — планировщик</option>
+            </select>
+          </label>
+          <label>API Key
+            <div class="key-wrap">
+              <input id="f-key" type="password" placeholder="4d37b5b9-3826-4421-bd97-…" autocomplete="off">
+              <button type="button" class="key-eye" id="key-eye" onclick="App.toggleKeyVisibility()" title="Показать/скрыть ключ">&#x1F441;</button>
+            </div>
+          </label>
+          <label>Room ID
+            <input id="f-room" type="text" placeholder="subagent-asr-room-id">
+          </label>
+          <label>Конфигурация (JSON)
+            <textarea id="f-config" placeholder='{&#10;  "OLLAMA_MODEL": "llama3.2"&#10;}'></textarea>
+          </label>
+          <div class="toggle-row">
+            <span style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em">Включён</span>
+            <label class="toggle">
+              <input id="f-enabled" type="checkbox" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="editor-actions">
+            <button type="submit" class="btn btn-primary" id="save-btn">Сохранить</button>
+            <button type="button" class="btn btn-danger" id="delete-btn" onclick="App.showDeleteConfirm()" style="display:none">Удалить</button>
+            <button type="button" class="btn btn-ghost" onclick="App.clearEditor()">Отмена</button>
+          </div>
+        </form>
+
+        <!-- Inline delete confirmation (no browser confirm()) -->
+        <div id="delete-confirm">
+          <div class="delete-confirm-text">
+            Удалить агента <strong id="delete-agent-name"></strong>?<br>
+            Это действие нельзя отменить.
+          </div>
+          <div class="delete-confirm-actions">
+            <button type="button" class="btn btn-danger-solid" id="confirm-delete-btn" onclick="App.deleteAgent()">Да, удалить</button>
+            <button type="button" class="btn btn-ghost" onclick="App.hideDeleteConfirm()">Отмена</button>
+          </div>
+        </div>
+
+        <!-- Agent stats -->
+        <div id="agent-stats">
+          <div class="stats-label">Статистика (сессия)</div>
+          <div class="stats-grid" id="stats-content"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<script>
+const App = (() => {
+  let agents = []
+  let logs = []
+  let selectedId = null
+  let logFilter = ''
+  let autoscroll = true
+  let es = null
+  let agentStatus = {}
+  let busy = false
+
+  const MAX_LOGS = 300
+
+  // ─── API ──────────────────────────────────────────────────────────────────
+  async function apiFetch(url, opts = {}) {
+    const hasBody = opts.body !== undefined
+    const res = await fetch(url, {
+      ...opts,
+      headers: {
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        ...opts.headers,
+      },
+    })
+    if (res.status === 204) return null
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+    return data
+  }
+
+  async function loadAgents() {
+    agents = await apiFetch('/api/admin/agents')
+    renderAgentList()
+  }
+
+  // ─── SSE ──────────────────────────────────────────────────────────────────
+  function startStream() {
+    es = new EventSource('/api/admin/stream')
+    es.onopen = () => setConnected(true)
+    es.onerror = () => setConnected(false)
+    es.onmessage = (e) => {
+      try { ingestEvent(JSON.parse(e.data)) } catch {}
+    }
+  }
+
+  function ingestEvent(ev) {
+    const role = ev.role || 'unknown'
+    if (!agentStatus[role]) agentStatus[role] = { connected: false, lastSeen: 0, activeTasks: 0 }
+    agentStatus[role].lastSeen = ev.ts || Date.now()
+
+    if (ev.eventType === 'connect')    agentStatus[role].connected = true
+    if (ev.eventType === 'disconnect') agentStatus[role].connected = false
+    if (ev.eventType === 'task_start') agentStatus[role].activeTasks++
+    if (['task_done','task_error','task_route'].includes(ev.eventType)) {
+      agentStatus[role].activeTasks = Math.max(0, (agentStatus[role].activeTasks || 0) - 1)
+    }
+
+    logs.push(ev)
+    if (logs.length > MAX_LOGS) logs.shift()
+
+    renderAgentList()
+    renderLogItem(ev)
+
+    if (selectedId) {
+      const a = agents.find(x => x.id === selectedId)
+      if (a && a.role === role) showStats(role)
+    }
+  }
+
+  // ─── Render: Agent list ───────────────────────────────────────────────────
+  function renderAgentList() {
+    const el = document.getElementById('agent-list')
+    document.getElementById('agent-count').textContent = agents.length
+
+    if (!agents.length) {
+      el.innerHTML = `<div class="empty-state">
+        <div class="empty-state-icon">&#x1F916;</div>
+        <div class="empty-state-text">Нет агентов.<br>Добавьте первого агента.</div>
+      </div>`
+      return
+    }
+
+    el.innerHTML = agents.map(a => {
+      const st = agentStatus[a.role] || {}
+      const dotCls = st.activeTasks > 0 ? 'active-task' : st.connected ? 'connected' : ''
+      const active = selectedId === a.id ? 'active' : ''
+      const badgeCls = a.enabled ? '' : 'off'
+      return `
+        <div class="agent-item ${active}" onclick="App.selectAgent(${a.id})">
+          <div class="agent-dot ${dotCls}"></div>
+          <div class="agent-info">
+            <div class="agent-name">${esc(a.name)}</div>
+            <div class="agent-role">${roleLabel(a.role)}${a.room_id ? ' · ' + esc(a.room_id.slice(0,16)) : ''}</div>
+          </div>
+          <span class="agent-badge ${badgeCls}">${a.enabled ? 'on' : 'off'}</span>
+        </div>`
+    }).join('')
+  }
+
+  // ─── Render: Log ─────────────────────────────────────────────────────────
+  function renderLogItem(ev) {
+    if (logFilter && ev.role !== logFilter) return
+
+    const list = document.getElementById('log-list')
+    const div = document.createElement('div')
+    div.className = `log-item ev-${ev.eventType || 'unknown'}`
+    div.innerHTML = `
+      <span class="log-time">${fmtTime(ev.ts)}</span>
+      <span class="log-role"><span class="role-pill rp-${ev.role || 'unknown'}">${ev.role || '?'}</span></span>
+      <span class="log-event">${esc(ev.eventType || '')}</span>
+      <span class="log-detail">${fmtDetail(ev)}</span>
+      <span class="log-outcome">${esc(ev.outcome || '')}</span>
+    `
+    list.appendChild(div)
+    while (list.children.length > MAX_LOGS) list.removeChild(list.firstChild)
+    if (autoscroll) {
+      const body = document.getElementById('log-body')
+      body.scrollTop = body.scrollHeight
+    }
+  }
+
+  function fmtDetail(ev) {
+    const parts = []
+    if (ev.taskKind) parts.push(`<b>${esc(ev.taskKind)}</b>`)
+    if (ev.taskId)   parts.push(esc(ev.taskId.slice(0, 24)))
+    if (ev.roomId)   parts.push(`room:${esc(ev.roomId.slice(0,14))}`)
+    if (ev.fromUser) parts.push(`@${esc(ev.fromUser)}`)
+    return parts.join(' · ')
+  }
+
+  // ─── Editor ───────────────────────────────────────────────────────────────
+  function selectAgent(id) {
+    selectedId = id
+    hideDeleteConfirm()
+    const a = agents.find(x => x.id === id)
+    if (!a) return
+
+    document.getElementById('editor-title').textContent = 'Редактировать'
+    document.getElementById('f-name').value = a.name
+    document.getElementById('f-role').value = a.role
+    document.getElementById('f-key').value = a.agent_key || ''
+    document.getElementById('f-key').type = 'password'
+    document.getElementById('f-room').value = a.room_id || ''
+    try {
+      document.getElementById('f-config').value = JSON.stringify(a.config || {}, null, 2)
+    } catch {
+      document.getElementById('f-config').value = '{}'
+    }
+    document.getElementById('f-enabled').checked = !!a.enabled
+    document.getElementById('delete-btn').style.display = ''
+    renderAgentList()
+    showStats(a.role)
+    document.getElementById('editor-panel').classList.add('visible')
+  }
+
+  function newAgent() {
+    selectedId = null
+    hideDeleteConfirm()
+    document.getElementById('editor-title').textContent = 'Новый агент'
+    document.getElementById('agent-form').reset()
+    document.getElementById('f-key').value = ''
+    document.getElementById('f-key').type = 'password'
+    document.getElementById('f-config').value = '{}'
+    document.getElementById('f-enabled').checked = true
+    document.getElementById('delete-btn').style.display = 'none'
+    document.getElementById('agent-stats').style.display = 'none'
+    renderAgentList()
+    document.getElementById('editor-panel').classList.add('visible')
+    setTimeout(() => document.getElementById('f-name').focus(), 50)
+  }
+
+  function clearEditor() {
+    selectedId = null
+    hideDeleteConfirm()
+    renderAgentList()
+    document.getElementById('editor-panel').classList.remove('visible')
+  }
+
+  async function saveAgent(e) {
+    e.preventDefault()
+    if (busy) return
+    hideDeleteConfirm()
+
+    let config
+    try {
+      config = JSON.parse(document.getElementById('f-config').value || '{}')
+    } catch {
+      toast('Невалидный JSON в конфигурации', 'err')
+      return
+    }
+
+    const body = {
+      name:      document.getElementById('f-name').value.trim(),
+      role:      document.getElementById('f-role').value,
+      agent_key: document.getElementById('f-key').value.trim(),
+      room_id:   document.getElementById('f-room').value.trim(),
+      enabled:   document.getElementById('f-enabled').checked,
+      config,
+    }
+
+    setBusy(true)
+    try {
+      if (selectedId) {
+        await apiFetch(`/api/admin/agents/${selectedId}`, { method: 'PUT', body: JSON.stringify(body) })
+        toast('Сохранено', 'ok')
+      } else {
+        const created = await apiFetch('/api/admin/agents', { method: 'POST', body: JSON.stringify(body) })
+        selectedId = created.id
+        document.getElementById('delete-btn').style.display = ''
+        document.getElementById('editor-title').textContent = 'Редактировать'
+        toast('Агент создан', 'ok')
+      }
+      await loadAgents()
+    } catch (err) {
+      toast(err.message, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function showDeleteConfirm() {
+    if (!selectedId) return
+    const a = agents.find(x => x.id === selectedId)
+    document.getElementById('delete-agent-name').textContent = a ? a.name : `#${selectedId}`
+    document.getElementById('delete-confirm').classList.add('visible')
+    document.getElementById('confirm-delete-btn').focus()
+  }
+
+  function hideDeleteConfirm() {
+    document.getElementById('delete-confirm').classList.remove('visible')
+  }
+
+  async function deleteAgent() {
+    if (!selectedId) return
+    if (busy) return
+    hideDeleteConfirm()
+    setBusy(true)
+    const idToDelete = selectedId
+    try {
+      await apiFetch(`/api/admin/agents/${idToDelete}`, { method: 'DELETE' })
+      toast('Агент удалён', 'ok')
+      selectedId = null
+      document.getElementById('editor-panel').classList.remove('visible')
+      await loadAgents()
+    } catch (err) {
+      toast(`Ошибка удаления: ${err.message}`, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function showStats(role) {
+    const st = agentStatus[role]
+    const box = document.getElementById('agent-stats')
+    box.style.display = ''
+
+    const lastSeen = st?.lastSeen ? fmtTimeAgo(st.lastSeen) : '—'
+    const roleLogs = logs.filter(l => l.role === role)
+    const tasks = roleLogs.filter(l => l.eventType === 'task_start').length
+    const errors = roleLogs.filter(l => l.eventType === 'task_error').length
+    const connected = st?.connected
+      ? '<span style="color:var(--green)">&#x25CF;</span> Online'
+      : '<span style="color:var(--red)">&#x25CF;</span> Offline'
+
+    document.getElementById('stats-content').innerHTML = `
+      <div class="stat-card"><div class="stat-card-label">Статус</div><div class="stat-card-value">${connected}</div></div>
+      <div class="stat-card"><div class="stat-card-label">Посл. активность</div><div class="stat-card-value">${lastSeen}</div></div>
+      <div class="stat-card"><div class="stat-card-label">Задач (сессия)</div><div class="stat-card-value" style="color:var(--accent)">${tasks}</div></div>
+      <div class="stat-card"><div class="stat-card-label">Ошибок (сессия)</div><div class="stat-card-value" style="color:${errors > 0 ? 'var(--red)' : 'var(--text)'}">${errors}</div></div>
+    `
+  }
+
+  // ─── Log filter & autoscroll ──────────────────────────────────────────────
+  function filterLogs(role) {
+    logFilter = role
+    const list = document.getElementById('log-list')
+    list.innerHTML = ''
+    const filtered = role ? logs.filter(l => l.role === role) : logs
+    filtered.forEach(ev => renderLogItem(ev))
+  }
+
+  function toggleAutoscroll() {
+    autoscroll = !autoscroll
+    const btn = document.getElementById('autoscroll-btn')
+    btn.classList.toggle('on', autoscroll)
+    btn.textContent = autoscroll ? '↓ Авто' : '○ Авто'
+  }
+
+  // ─── Busy state ───────────────────────────────────────────────────────────
+  function setBusy(state) {
+    busy = state
+    document.getElementById('save-btn').disabled = state
+    document.getElementById('save-btn').textContent = state ? 'Сохранение…' : 'Сохранить'
+    const delBtn = document.getElementById('delete-btn')
+    if (delBtn) delBtn.disabled = state
+    const confirmBtn = document.getElementById('confirm-delete-btn')
+    if (confirmBtn) {
+      confirmBtn.disabled = state
+      confirmBtn.textContent = state ? 'Удаление…' : 'Да, удалить'
+    }
+  }
+
+  // ─── Toast ────────────────────────────────────────────────────────────────
+  function toast(text, type = 'ok') {
+    const container = document.getElementById('toast-container')
+    const el = document.createElement('div')
+    el.className = `toast toast-${type}`
+    el.textContent = text
+    container.appendChild(el)
+    setTimeout(() => {
+      el.style.opacity = '0'
+      el.style.transition = 'opacity .3s'
+      setTimeout(() => el.remove(), 300)
+    }, type === 'err' ? 5000 : 2500)
+  }
+
+  // ─── Utils ────────────────────────────────────────────────────────────────
+  function setConnected(ok) {
+    document.getElementById('conn-dot').className = ok ? 'ok' : ''
+    document.getElementById('conn-text').textContent = ok ? 'Подключено' : 'Нет связи'
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  }
+
+  function roleLabel(role) {
+    const map = { orchestrator: 'orchestrator', asr: 'asr · голос', ocr: 'ocr · фото', llm: 'llm · диалог', plan: 'plan · планировщик' }
+    return map[role] || role
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return ''
+    return new Date(ts).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+
+  function fmtTimeAgo(ts) {
+    const s = Math.round((Date.now() - ts) / 1000)
+    if (s < 60)   return `${s}с назад`
+    if (s < 3600) return `${Math.round(s/60)}м назад`
+    return `${Math.round(s/3600)}ч назад`
+  }
+
+  function toggleKeyVisibility() {
+    const input = document.getElementById('f-key')
+    input.type = input.type === 'password' ? 'text' : 'password'
+  }
+
+  // ─── Init ─────────────────────────────────────────────────────────────────
+  async function init() {
+    await loadAgents()
+    startStream()
+  }
+
+  init()
+
+  return {
+    selectAgent, newAgent, clearEditor, saveAgent,
+    showDeleteConfirm, hideDeleteConfirm, deleteAgent,
+    filterLogs, toggleAutoscroll, toggleKeyVisibility,
+  }
+})()
+</script>
+</body>
+</html>

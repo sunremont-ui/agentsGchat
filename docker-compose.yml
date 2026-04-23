@@ -30,7 +30,7 @@ services:
 
   db-init:
     build: ./server
-    command: node init-db.js
+    command: sh -c "node init-db.js && node migrate-agents.js"
     environment:
       DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
     depends_on:
@@ -42,20 +42,39 @@ services:
     build: ./server
     command: node index.js
     ports:
-      - "3000:3000"
+      - "3002:3002"
     environment:
       DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
       WHISPER_URL: http://whisper:9000
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_URL: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
-      PORT: 3000
+      PORT: 3002
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
     depends_on:
       db-init:
         condition: service_completed_successfully
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  dashboard:
+    build: ./server
+    command: node dashboard.js
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      DASHBOARD_PORT: 3001
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
   bot:
     build: ./server
@@ -67,6 +86,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_URL: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -76,15 +96,137 @@ services:
 
   agent:
     build: ./server
-    command: node agent.js
+    command: node launcher.js
     environment:
       DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
       OLLAMA_URL: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
       AGENT_KEY: ${AGENT_KEY}
-      AGENT_API_URL: ${AGENT_API_URL}
+      AGENT_API_URL: ${AGENT_API_URL:-https://www.gchatai.ru}
       AGENT_ROOM_ID: ${AGENT_ROOM_ID}
       AGENT_USERNAME: ${AGENT_USERNAME:-Second Brain}
+      ORCHESTRATOR_MODE: ${ORCHESTRATOR_MODE:-on}
+      ORCHESTRATOR_STRICT: ${ORCHESTRATOR_STRICT:-off}
+      ORCHESTRATOR_PROMPT_VERSION: ${ORCHESTRATOR_PROMPT_VERSION:-1}
+      SUBAGENT_ROUTES: ${SUBAGENT_ROUTES:-[]}
+      SUBAGENT_ASR_ROOM: ${SUBAGENT_ASR_ROOM:-}
+      SUBAGENT_OCR_ROOM: ${SUBAGENT_OCR_ROOM:-}
+      SUBAGENT_LLM_ROOM: ${SUBAGENT_LLM_ROOM:-}
+      SUBAGENT_PLANNER_ROOM: ${SUBAGENT_PLANNER_ROOM:-}
+      WHISPER_URL: http://whisper:9000
+      MESSAGES_FILE: /app/data/messages.jsonl
+    volumes:
+      - agent_data:/app/data
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Субагенты: отдельные ключи в UI, привязка к комнатам ASR/OCR.
+  # Запуск: docker compose --profile subagents up -d agent-asr agent-ocr
+  agent-asr:
+    profiles: [subagents]
+    build: ./server
+    command: node subagent-worker.js
+    environment:
+      AGENT_ROLE: asr
+      AGENT_KEY: ${AGENT_KEY_ASR}
+      AGENT_API_URL: ${AGENT_API_URL:-https://www.gchatai.ru}
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      SUBAGENT_PLANNER_ROOM: ${SUBAGENT_PLANNER_ROOM:-}
+      WHISPER_URL: http://whisper:9000
+      AGENT_REPLY_VIA_HTTP: ${AGENT_REPLY_VIA_HTTP:-1}
+      SUBAGENT_DISABLE_WS: ${SUBAGENT_DISABLE_WS:-0}
+      SUBAGENT_INBOX_ROOM: ${SUBAGENT_INBOX_ROOM_ASR:-}
+      SUBAGENT_POLL_MS: ${SUBAGENT_POLL_MS:-3000}
+      ALLOW_DIRECT_MEDIA: ${ALLOW_DIRECT_MEDIA:-1}
+      MESSAGES_FILE: /app/data/messages-asr.jsonl
+    volumes:
+      - agent_data:/app/data
+    depends_on:
+      whisper:
+        condition: service_started
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  agent-ocr:
+    profiles: [subagents]
+    build: ./server
+    command: node subagent-worker.js
+    environment:
+      AGENT_ROLE: ocr
+      AGENT_KEY: ${AGENT_KEY_OCR}
+      AGENT_API_URL: ${AGENT_API_URL:-https://www.gchatai.ru}
+      DATABASE_URL: postgresql://brain:brain@postgres:5432/brain
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      SUBAGENT_PLANNER_ROOM: ${SUBAGENT_PLANNER_ROOM:-}
+      AGENT_REPLY_VIA_HTTP: ${AGENT_REPLY_VIA_HTTP:-1}
+      SUBAGENT_DISABLE_WS: ${SUBAGENT_DISABLE_WS:-0}
+      SUBAGENT_INBOX_ROOM: ${SUBAGENT_INBOX_ROOM_OCR:-}
+      SUBAGENT_POLL_MS: ${SUBAGENT_POLL_MS:-3000}
+      ALLOW_DIRECT_MEDIA: ${ALLOW_DIRECT_MEDIA:-1}
+      OCR_LANGS: ${OCR_LANGS:-rus+eng}
+      MESSAGES_FILE: /app/data/messages-ocr.jsonl
+    volumes:
+      - agent_data:/app/data
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  agent-llm:
+    profiles: [subagents]
+    build: ./server
+    command: node subagent-worker.js
+    environment:
+      AGENT_ROLE: llm
+      AGENT_KEY: ${AGENT_KEY_LLM}
+      AGENT_API_URL: ${AGENT_API_URL:-https://www.gchatai.ru}
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      DIALOGUE_TWO_STEP: ${DIALOGUE_TWO_STEP:-0}
+      AGENT_REPLY_VIA_HTTP: ${AGENT_REPLY_VIA_HTTP:-1}
+      SUBAGENT_DISABLE_WS: ${SUBAGENT_DISABLE_WS:-0}
+      SUBAGENT_INBOX_ROOM: ${SUBAGENT_INBOX_ROOM_LLM:-}
+      SUBAGENT_POLL_MS: ${SUBAGENT_POLL_MS:-3000}
+      MESSAGES_FILE: /app/data/messages-llm.jsonl
+    volumes:
+      - agent_data:/app/data
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  agent-plan:
+    profiles: [subagents]
+    build: ./server
+    command: node subagent-worker.js
+    environment:
+      AGENT_ROLE: plan
+      AGENT_KEY: ${AGENT_KEY_PLAN}
+      AGENT_API_URL: ${AGENT_API_URL:-https://www.gchatai.ru}
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      PLANNER_REPLY_TO_USER: ${PLANNER_REPLY_TO_USER:-1}
+      AGENT_REPLY_VIA_HTTP: ${AGENT_REPLY_VIA_HTTP:-1}
+      SUBAGENT_DISABLE_WS: ${SUBAGENT_DISABLE_WS:-0}
+      SUBAGENT_INBOX_ROOM: ${SUBAGENT_INBOX_ROOM_PLAN:-}
+      SUBAGENT_POLL_MS: ${SUBAGENT_POLL_MS:-3000}
+      MESSAGES_FILE: /app/data/messages-plan.jsonl
+    volumes:
+      - agent_data:/app/data
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -94,3 +236,4 @@ services:
 
 volumes:
   postgres_data:
+  agent_data:

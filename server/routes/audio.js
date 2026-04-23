@@ -1,11 +1,31 @@
-import fetch from 'node-fetch'
+﻿import fetch from 'node-fetch'
 import FormData from 'form-data'
-import { db } from '../index.js'
+import { db } from '../db.js'
 import { getEmbedding, findSimilar } from '../services/embeddings.js'
+import { authMiddleware } from '../middleware/auth.js'
 
 export default async function audioRoutes(app) {
+
+  app.addHook('preHandler', authMiddleware)
+
   app.post('/audio', async (req, reply) => {
     const data = await req.file()
+    if (!data) {
+      return reply.code(400).send({
+        error: 'request_error',
+        message: 'audio file is required',
+        statusCode: 400,
+      })
+    }
+
+    if (!process.env.WHISPER_URL) {
+      return reply.code(503).send({
+        error: 'request_error',
+        message: 'WHISPER_URL is not configured',
+        statusCode: 503,
+      })
+    }
+
     const buffer = await data.toBuffer()
 
     const form = new FormData()
@@ -19,14 +39,40 @@ export default async function audioRoutes(app) {
       { method: 'POST', body: form }
     )
 
-    const text_response = await whisperRes.text()
-    console.log('Whisper response:', text_response)
+    const textResponse = await whisperRes.text()
 
-    if (!text_response) {
-      return { id: null, text: 'Whisper вернул пустой ответ', created_at: new Date() }
+    if (!whisperRes.ok) {
+      return reply.code(502).send({
+        error: 'request_error',
+        message: `whisper request failed: ${whisperRes.status}`,
+        statusCode: 502,
+        details: textResponse.slice(0, 500),
+      })
     }
 
-    const { text } = JSON.parse(text_response)
+    if (!textResponse) {
+      return { id: null, text: 'Whisper returned an empty response', created_at: new Date() }
+    }
+
+    let parsed
+    try {
+      parsed = JSON.parse(textResponse)
+    } catch {
+      return reply.code(502).send({
+        error: 'request_error',
+        message: 'whisper returned non-JSON response',
+        statusCode: 502,
+      })
+    }
+
+    const text = typeof parsed?.text === 'string' ? parsed.text.trim() : ''
+    if (!text) {
+      return reply.code(422).send({
+        error: 'request_error',
+        message: 'whisper returned empty text',
+        statusCode: 422,
+      })
+    }
 
     const result = await db.query(
       `INSERT INTO thoughts (text, audio_size, created_at)
@@ -53,10 +99,20 @@ export default async function audioRoutes(app) {
     )
     return result.rows
   })
+
   app.post('/search', async (req, reply) => {
-  const { query } = req.body
-  const embedding = await getEmbedding(query)
-  const similar = await findSimilar(db, embedding)
-  return similar
-})
+    const { query } = req.body
+    const queryText = typeof query === 'string' ? query.trim() : ''
+    if (!queryText) {
+      return reply.code(400).send({
+        error: 'request_error',
+        message: 'query is required',
+        statusCode: 400,
+      })
+    }
+
+    const embedding = await getEmbedding(queryText)
+    const similar = await findSimilar(db, embedding)
+    return similar
+  })
 }

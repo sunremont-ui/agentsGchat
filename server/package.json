@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node --watch index.js"
+    "dev": "node --watch index.js",
+    "dashboard": "node --watch dashboard.js",
+    "migrate": "node migrate-agents.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",
@@ -17,6 +19,8 @@
     "node-fetch": "^3.3.2",
     "pg": "^8.11.0",
     "tesseract.js": "^7.0.0",
-    "socket.io-client": "^4.7.0"
+    "socket.io-client": "^4.7.0",
+    "jsonwebtoken": "^9.0.2",
+    "@fastify/rate-limit": "^9.1.0"
   }
 }

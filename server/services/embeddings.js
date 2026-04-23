@@ -6,6 +6,7 @@ export async function getEmbedding(text) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: 'nomic-embed-text', prompt: text }),
   })
+  if (!response.ok) throw new Error(`Ollama embeddings error: ${response.status}`)
   const data = await response.json()
   return data.embedding
 }
